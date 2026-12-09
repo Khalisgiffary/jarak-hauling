@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
+import type { Icon, DivIcon } from "leaflet";
+import { Download, Map as MapIcon, Search, Upload } from "lucide-react";
 import { Marker, Polyline, Popup, useMap } from "react-leaflet";
 import { ACCESS_TOLERANCE, calculatePitRoute, EMPTY_PIT, pitLatLng, type PitDataset, type PitKind,
   type PitRoad, type StringSegment } from "./surpac";
@@ -95,8 +97,9 @@ export function StrImportDialog({ preview, dataset, cancel, confirm }: {
   </div>;
 }
 
-export function PitMapLayers({ dataset, layers, route }: {
+export function PitMapLayers({ dataset, layers, route, loadingIcon, destinationIcon }: {
   dataset: PitDataset; layers: { loading: boolean; destinations: boolean; roads: boolean }; route: [number, number][];
+  loadingIcon: Icon | DivIcon; destinationIcon: Icon | DivIcon;
 }) {
   const map = useMap();
   const points = useMemo(() => ({
@@ -115,13 +118,16 @@ export function PitMapLayers({ dataset, layers, route }: {
   return <>
     {layers.roads && points.roads.map(({ item, positions }) => <Polyline key={item.id} positions={positions}
       pathOptions={{ color: item.status === "open" ? "#e9ab36" : "#8390a1", weight: 4 }}><Popup>{item.label} · {item.status}</Popup></Polyline>)}
-    {layers.loading && points.loading.map(({ item, position }) => <Marker key={item.id} position={position}><Popup>Loading Point · {item.label}</Popup></Marker>)}
-    {layers.destinations && points.destinations.map(({ item, position }) => <Marker key={item.id} position={position}><Popup>Destination · {item.label}</Popup></Marker>)}
+    {layers.loading && points.loading.map(({ item, position }) => <Marker key={item.id} position={position} icon={loadingIcon} alt="Loading Point"><Popup>Loading Point · {item.label}</Popup></Marker>)}
+    {layers.destinations && points.destinations.map(({ item, position }) => <Marker key={item.id} position={position} icon={destinationIcon} alt="Destination"><Popup>Destination · {item.label}</Popup></Marker>)}
     {route.length > 1 && <Polyline positions={route} pathOptions={{ color: "#2584ff", weight: 6 }} />}
   </>;
 }
 
-export function PitCalculator({ dataset, setRoute }: { dataset: PitDataset; setRoute: (value: [number, number][]) => void }) {
+export function PitCalculator({ dataset, setRoute, onCalculated }: {
+  dataset: PitDataset; setRoute: (value: [number, number][]) => void;
+  onCalculated: (from: StringSegment, to: StringSegment, result: NonNullable<ReturnType<typeof calculatePitRoute>>) => void;
+}) {
   const [loading, setLoading] = useState("");
   const [destination, setDestination] = useState("");
   const [message, setMessage] = useState("");
@@ -131,16 +137,75 @@ export function PitCalculator({ dataset, setRoute }: { dataset: PitDataset; setR
     if (!from || !to) return;
     const result = calculatePitRoute(from.vertices[0], to.vertices[0], dataset.roads);
     setRoute(result?.geometry ?? []);
+    if (result) onCalculated(from, to, result);
     setMessage(result ? `Hauling distance: ${(result.distance / 1000).toFixed(3)} km. Offsets to road: ${result.access.map((value) => value.toFixed(1)).join(" / ")} m.` :
       `No connected Pit Kawasan route. Check road status, shared survey vertices, and point access within ${ACCESS_TOLERANCE} m.`);
   }
-  return <section className="panel pit-calculator">
-    <h2>Pit Kawasan route</h2>
+  const missing = [!dataset.loadingPoints.length && "Loading Point", !dataset.destinations.length && "Destination",
+    !dataset.roads.length && "MHR"].filter(Boolean);
+  const hasOpenRoad = dataset.roads.some((road) => road.status === "open");
+  return <section className="panel calculator-panel pit-calculator">
+    <div className="panel-heading"><div><p className="eyebrow">NETWORK ANALYSIS</p><h2>Distance calculator</h2></div></div>
     <label>Loading Point <select value={loading} onChange={(event) => { setLoading(event.target.value); setMessage(""); setRoute([]); }}>
       <option value="">Select loading point</option>{dataset.loadingPoints.map((item) => <option key={item.id} value={item.id}>{item.label} · {item.file}:{item.line}</option>)}</select></label>
     <label>Destination <select value={destination} onChange={(event) => { setDestination(event.target.value); setMessage(""); setRoute([]); }}>
       <option value="">Select destination</option>{dataset.destinations.map((item) => <option key={item.id} value={item.id}>{item.label} · {item.file}:{item.line}</option>)}</select></label>
-    <button className="button-primary" disabled={!loading || !destination} onClick={calculate}>Calculate Pit route</button>
-    <p role="status">{message}</p>
+    <button className="button-primary" disabled={!loading || !destination || !hasOpenRoad} onClick={calculate}>Calculate route</button>
+    <p role="status">{missing.length ? `Import ${missing.join(" and ")} to calculate a route.` : !hasOpenRoad ? "An open MHR segment is needed to calculate a route." : message}</p>
+  </section>;
+}
+
+export function PitDatabase({ kind, dataset, onImport, onShow, onExport }: {
+  kind: PitKind; dataset: PitDataset; onImport: () => void; onShow: (point: [number, number]) => void;
+  onExport: (rows: object[]) => void;
+}) {
+  const [search, setSearch] = useState("");
+  const [filter, setFilter] = useState("");
+  const roads = kind === "roads";
+  const records = dataset[kind].map((item) => {
+    const point = item.vertices[0];
+    const fields = point.fields.filter(Boolean);
+    let length = 0;
+    for (let i = 1; i < item.vertices.length; i++) {
+      const a = item.vertices[i - 1], b = item.vertices[i];
+      length += Math.hypot(b.x - a.x, b.y - a.y);
+    }
+    const source = `${item.file}:${item.line}`;
+    return { id: item.id, name: item.label, string: item.number, source, details: fields.join(" · "),
+      filter: "status" in item ? item.status : item.file, direction: "direction" in item ? item.direction : "",
+      x: point.x, y: point.y, z: point.z, length, coordinates: pitLatLng(point) };
+  });
+  const filtered = records.filter((row) => (!filter || row.filter === filter) &&
+    [row.name, row.string, row.source, row.details, row.filter].some((value) => value.toLowerCase().includes(search.trim().toLowerCase())));
+  const headings = roads ? ["Name", "String", "Length (m)", "Direction", "Status", "Source", "Actions"] :
+    ["Name", "String", "Easting", "Northing", "Elevation (m)", "CRS", "Source", "Actions"];
+  const download = () => onExport(filtered.map((row) => roads ?
+    { ID: row.id, Name: row.name, String: row.string, Length_m: row.length, Direction: row.direction, Status: row.filter, Source: row.source } :
+    { ID: row.id, Name: row.name, String: row.string, Easting: row.x, Northing: row.y, Elevation_m: row.z, CRS: "EPSG:32751", Source: row.source }));
+  return <section className="panel full-table-panel">
+    <div className="database-toolbar">
+      <div><p className="eyebrow">DATASET UTAMA</p><h2>{pitLabels[kind]} Database<span className="count-pill">{records.length}</span></h2></div>
+      <div className="database-actions">
+        <button className="button-outline" onClick={onImport}><Upload size={15} /> Import data</button>
+        <button className="button-outline" disabled={!filtered.length} onClick={download}><Download size={15} /> Export</button>
+      </div>
+    </div>
+    <div className="table-filters db-filters">
+      <div className="table-search"><Search size={14} /><input aria-label={`Search ${pitLabels[kind]}`} placeholder={`Search ${pitLabels[kind].toLowerCase()}...`} value={search} onChange={(e) => setSearch(e.target.value)} /></div>
+      <label>{roads ? "Status" : "Source file"} <select value={filter} onChange={(e) => setFilter(e.target.value)}>
+        <option value="">All</option>{[...new Set(records.map((row) => row.filter))].sort().map((value) => <option key={value}>{value}</option>)}
+      </select></label>
+    </div>
+    <div className="table-wrap database-table"><table>
+      <thead><tr>{headings.map((heading) => <th key={heading}>{heading}</th>)}</tr></thead>
+      <tbody>{filtered.length ? filtered.map((row) => <tr key={row.id}>
+        <td className="distance-strong">{row.name}</td><td>{row.string}</td>
+        {roads ? <><td>{row.length.toFixed(2)}</td><td>{row.direction === "both" ? "Two-way" : row.direction === "reverse" ? "One-way (reverse)" : "One-way"}</td><td>{row.filter}</td></> :
+          <><td>{row.x.toFixed(3)}</td><td>{row.y.toFixed(3)}</td><td>{row.z.toFixed(3)}</td><td>EPSG:32751</td></>}
+        <td>{row.source}</td><td><button className="icon-button" title="Show on map" onClick={() => onShow(row.coordinates)}><MapIcon size={15} /></button></td>
+      </tr>) : <tr><td className="empty-table" colSpan={headings.length}>{records.length ?
+        "No records match the current filters." : `Use Import data to add ${pitLabels[kind]} from a Surpac STR file.`}</td></tr>}</tbody>
+    </table></div>
+    <div className="table-pagination">Showing {filtered.length} of {records.length} records</div>
   </section>;
 }

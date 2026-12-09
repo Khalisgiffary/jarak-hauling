@@ -3,7 +3,7 @@ import {
   MapContainer, Marker, Polygon, Polyline, Popup, ScaleControl, TileLayer, useMap, useMapEvents
 } from "react-leaflet";
 import L, { type LatLngExpression } from "leaflet";
-import { loadPit, savePit, PitCalculator, PitMapLayers, StrImportDialog, type StrPreview } from "./PitDataset";
+import { loadPit, savePit, PitCalculator, PitDatabase, PitMapLayers, StrImportDialog, type StrPreview } from "./PitDataset";
 import { parseStr } from "./surpac";
 import { OrthophotoControls, OrthophotoLayer, useOrthophoto } from "./orthophoto";
 import {
@@ -274,7 +274,8 @@ function App() {
   const [nodes] = useState(initial.nodes);
   const [routes, setRoutes] = useState<RouteRecord[]>(initial.routes);
   const [pit, setPit] = useState(loadPit);
-  const [isPit, setIsPit] = useState(false);
+  const [isPit, setIsPit] = useState(true);
+  const [pitRoutes, setPitRoutes] = useState<RouteRecord[]>([]);
   const [pitRoute, setPitRoute] = useState<[number, number][]>([]);
   const [strPreview, setStrPreview] = useState<StrPreview | null>(null);
   const importRequest = useRef(0);
@@ -598,10 +599,11 @@ function App() {
     setNotice(`Calculated ${calculated.length} combinations and exported an Excel workbook.`);
   };
 
-  const filteredRoutes = useMemo(() => routes.filter((route) =>
+  const datasetRoutes = isPit ? pitRoutes : routes;
+  const filteredRoutes = useMemo(() => datasetRoutes.filter((route) =>
     (!tableSearch || `${route.loadingId} ${route.destinationId} ${route.roadId}`.toLowerCase().includes(tableSearch.toLowerCase())) &&
     (!filterLoading || route.loadingId === filterLoading) && (!filterDestination || route.destinationId === filterDestination)
-  ).sort((a, b) => sortAscending ? a.distance - b.distance : b.distance - a.distance), [routes, tableSearch, filterLoading, filterDestination, sortAscending]);
+  ).sort((a, b) => sortAscending ? a.distance - b.distance : b.distance - a.distance), [datasetRoutes, tableSearch, filterLoading, filterDestination, sortAscending]);
   const pageSize = 6;
   const visibleRoutes = filteredRoutes.slice((pageNumber - 1) * pageSize, pageNumber * pageSize);
 
@@ -617,6 +619,13 @@ function App() {
     { name: "Settings", icon: Settings, group: "SYSTEM" }
   ];
 
+  const datasetLabel = isPit ? "Dataset Utama" : "Data Contoh";
+  const mapLayerItems: Array<[keyof typeof layers, string, number]> = [
+    ["loading", "Loading points", isPit ? pit.loadingPoints.length : loadingPoints.length],
+    ["destinations", "Destinations", isPit ? pit.destinations.length : destinations.length],
+    ["roads", "Hauling roads", isPit ? pit.roads.length : roads.length],
+  ];
+  if (!isPit) mapLayerItems.push(["boundary", "Mining boundary", 1]);
   const renderMap = () => (
     <div className={`leaflet-shell ${fullscreen ? "leaflet-fullscreen" : ""}`}>
       <MapContainer center={CENTER} zoom={12} scrollWheelZoom className="leaflet-map">
@@ -625,21 +634,21 @@ function App() {
         {baseLayer === "Topographic" && <TileLayer zIndex={1} attribution="Map data: OpenStreetMap contributors, SRTM | Map style: OpenTopoMap" url="https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png" />}
         <OrthophotoLayer layer={orthophoto} />
         <ScaleControl position="bottomleft" imperial={false} />
-        {isPit ? <PitMapLayers dataset={pit} layers={layers} route={pitRoute} /> : <>
+        {isPit ? <PitMapLayers dataset={pit} layers={layers} route={pitRoute} loadingIcon={loadingIcon} destinationIcon={destinationIcon} /> : <>
         {layers.boundary && <Polygon positions={[[...xyToLatLng(-1300, -900)], [...xyToLatLng(38400, -900)], [...xyToLatLng(38400, 1150)], [...xyToLatLng(-1300, 1150)]]} pathOptions={{ color: "#354966", weight: 1.5, fillColor: "#73859b", fillOpacity: 0.08, dashArray: "7 6" }}><Popup>Demonstration mining boundary</Popup></Polygon>}
         {layers.roads && roads.map((road) => <Polyline key={road.id} positions={road.coordinates} pathOptions={{ color: road.status === "Open" ? "#e9ab36" : "#8994a2", weight: 4, opacity: road.status === "Open" ? 0.82 : 0.65, dashArray: road.status !== "Open" ? "6 7" : undefined }} eventHandlers={{ click: () => setNotice(`${road.name} · ${geometryLength(road.coordinates).toFixed(0)} m · ${road.status}`) }}><Popup><strong>{road.name}</strong><br />{geometryLength(road.coordinates).toFixed(0)} m · {road.direction} · {road.status}</Popup></Polyline>)}
         {result?.geometry?.length && <Polyline positions={result.geometry} pathOptions={{ color: blue, weight: 7, opacity: 0.96, lineCap: "round", lineJoin: "round" }}><Popup>Selected route · {(result.distance / 1000).toFixed(2)} km</Popup></Polyline>}
         {layers.loading && loadingPoints.map((point) => <Marker key={point.id} position={xyToLatLng(point.x, point.y)} icon={loadingIcon} eventHandlers={{ click: () => setMapFeature(xyToLatLng(point.x, point.y)) }}><Popup><strong>{point.name}</strong><br />{point.id} · {point.area}<br />{point.status} · Demo data</Popup></Marker>)}
         {layers.destinations && destinations.map((point) => <Marker key={point.id} position={xyToLatLng(point.x, point.y)} icon={destinationIcon}><Popup><strong>{point.name}</strong><br />{point.id} · {point.type}<br />{point.status} · Demo data</Popup></Marker>)}
         </>}
-        <MapController feature={isPit ? null : mapFeature} route={isPit ? undefined : result?.geometry} onCoordinates={setCoordinates} fullscreen={fullscreen} onFullscreen={() => setFullscreen((value) => !value)} />
+        <MapController feature={mapFeature} route={isPit ? undefined : result?.geometry} onCoordinates={setCoordinates} fullscreen={fullscreen} onFullscreen={() => setFullscreen((value) => !value)} />
       </MapContainer>
       <div className="map-overlay-controls">
         <label><Layers2 size={14} /><select value={baseLayer} onChange={(e) => setBaseLayer(e.target.value)}><option>Street</option><option>Satellite</option><option>Topographic</option></select></label>
         <div className="layer-popover">
           <button className="map-control-button" onClick={(e) => e.currentTarget.nextElementSibling?.classList.toggle("show")}><Layers2 size={15} /> Layers <ChevronDown size={13} /></button>
           <div className="layer-menu">
-            {[["loading", "Loading points"], ["destinations", "Destinations"], ["roads", "Main hauling roads"], ["boundary", "Mining boundary"]].map(([key, title]) => (
+            {mapLayerItems.map(([key, title]) => (
               <label key={key}><input type="checkbox" checked={layers[key as keyof typeof layers]} onChange={() => setLayers((value) => ({ ...value, [key]: !value[key as keyof typeof value] }))} />{title}</label>
             ))}
             <label><input type="checkbox" checked={orthophoto.visible} disabled={!orthophoto.source} onChange={orthophoto.toggle} /> Custom orthophoto</label>
@@ -650,7 +659,13 @@ function App() {
     </div>
   );
 
-  const renderCalculator = () => isPit ? <PitCalculator key={pit.loadingPoints.length + pit.destinations.length + pit.roads.length} dataset={pit} setRoute={setPitRoute} /> : (
+  const renderCalculator = () => isPit ? <PitCalculator key={pit.loadingPoints.length + pit.destinations.length + pit.roads.length} dataset={pit} setRoute={setPitRoute}
+    onCalculated={(from, to, calculated) => {
+      const entry: RouteRecord = { id: `pit:${from.id}:${to.id}`, loadingId: from.id, destinationId: to.id,
+        roadId: calculated.roadIds[0] ?? "", roadIds: calculated.roadIds, geometry: calculated.geometry,
+        distance: calculated.distance, distance3d: calculated.distance, status: "Valid", date: new Date().toISOString() };
+      setPitRoutes((items) => [entry, ...items.filter((item) => item.id !== entry.id)].slice(0, 250));
+    }} /> : (
     <section className="panel calculator-panel">
       <div className="panel-heading"><div><p className="eyebrow">NETWORK ANALYSIS</p><h2>Distance calculator</h2></div><span className="live-tag"><i /> Live</span></div>
       <div className="form-field"><label htmlFor="loading-select">Loading point</label><select id="loading-select" value={activeLoading} onChange={(e) => setActiveLoading(e.target.value)}>{activeLoads.map((point) => <option key={point.id} value={point.id}>{point.id} · {point.area}</option>)}</select></div>
@@ -682,25 +697,25 @@ function App() {
         <div><p className="eyebrow">ROUTE REGISTER</p><h2>Hauling distances <span className="count-pill">{routes.length}</span></h2></div>
         <div className="table-heading-actions">
           <div className="table-search"><Search size={14} /><input placeholder="Search routes..." value={tableSearch} onChange={(e) => { setTableSearch(e.target.value); setPageNumber(1); }} /></div>
-          <button className="button-outline" onClick={() => exportRows(routes.map((route, i) => ({ No: i + 1, LoadingPoint: route.loadingId, Destination: route.destinationId, MainHaulingRoad: route.roadId, Distance_m: route.distance.toFixed(0), Distance_km: (route.distance / 1000).toFixed(3), CalculationDate: route.date, Status: route.status })), "hauling-distances", true)}><Download size={14} /> Export</button>
+          <button className="button-outline" onClick={() => exportRows(datasetRoutes.map((route, i) => ({ No: i + 1, LoadingPoint: route.loadingId, Destination: route.destinationId, MainHaulingRoad: route.roadId, Distance_m: route.distance.toFixed(0), Distance_km: (route.distance / 1000).toFixed(3), CalculationDate: route.date, Status: route.status })), "hauling-distances", true)}><Download size={14} /> Export</button>
         </div>
       </div>
       <div className="table-filters">
         <span><Filter size={13} /> Filters</span>
-        <select value={filterLoading} onChange={(e) => { setFilterLoading(e.target.value); setPageNumber(1); }}><option value="">All loading points</option>{loadingPoints.map((point) => <option key={point.id}>{point.id}</option>)}</select>
-        <select value={filterDestination} onChange={(e) => { setFilterDestination(e.target.value); setPageNumber(1); }}><option value="">All destinations</option>{destinations.map((point) => <option key={point.id}>{point.id}</option>)}</select>
+        <select value={filterLoading} onChange={(e) => { setFilterLoading(e.target.value); setPageNumber(1); }}><option value="">All loading points</option>{(isPit ? pit.loadingPoints : loadingPoints).map((point) => <option key={point.id} value={point.id}>{"label" in point ? point.label : point.id}</option>)}</select>
+        <select value={filterDestination} onChange={(e) => { setFilterDestination(e.target.value); setPageNumber(1); }}><option value="">All destinations</option>{(isPit ? pit.destinations : destinations).map((point) => <option key={point.id} value={point.id}>{"label" in point ? point.label : point.id}</option>)}</select>
         <button className="text-button" onClick={() => { setFilterLoading(""); setFilterDestination(""); setTableSearch(""); }}>Clear all</button>
       </div>
       <div className="table-wrap">
         <table>
           <thead><tr><th>No.</th><th>Loading point</th><th>Destination</th><th>Main hauling road</th><th><button className="sort-button" onClick={() => setSortAscending((value) => !value)}>Distance (m) <ArrowDownUp size={12} /></button></th><th>Distance (km)</th><th>Calculation date</th><th>Status</th><th>Action</th></tr></thead>
           <tbody>{visibleRoutes.length ? visibleRoutes.map((route, index) => (
-            <tr key={route.id} className={result?.id === route.id ? "row-selected" : ""} onClick={() => showRoute(route)}>
+            <tr key={route.id} className={result?.id === route.id ? "row-selected" : ""} onClick={() => { if (isPit) { setMapFeature(null); setPitRoute(route.geometry); setPage("Map Viewer"); } else showRoute(route); }}>
               <td className="muted-cell">{(pageNumber - 1) * pageSize + index + 1}</td>
-              <td><span className="table-id"><i className="dot green" />{route.loadingId}</span></td><td><span className="table-id"><i className="dot red" />{route.destinationId}</span></td>
-              <td><span className="road-chip">{route.roadId}</span></td><td className="distance-strong">{route.status === "Valid" ? route.distance.toLocaleString("en-US", { maximumFractionDigits: 0 }) : "—"}</td><td>{route.status === "Valid" ? (route.distance / 1000).toFixed(3) : "—"}</td>
+              <td><span className="table-id"><i className="dot green" />{isPit ? pit.loadingPoints.find((point) => point.id === route.loadingId)?.label ?? route.loadingId : route.loadingId}</span></td><td><span className="table-id"><i className="dot red" />{isPit ? pit.destinations.find((point) => point.id === route.destinationId)?.label ?? route.destinationId : route.destinationId}</span></td>
+              <td><span className="road-chip">{isPit ? pit.roads.find((road) => road.id === route.roadId)?.label ?? "—" : route.roadId}</span></td><td className="distance-strong">{route.status === "Valid" ? route.distance.toLocaleString("en-US", { maximumFractionDigits: 0 }) : "—"}</td><td>{route.status === "Valid" ? (route.distance / 1000).toFixed(3) : "—"}</td>
               <td className="date-cell">{new Date(route.date).toLocaleDateString("en-US", { month: "short", day: "2-digit", year: "numeric" })}</td><td><span className={`status-tag ${route.status === "Valid" ? "status-active" : "status-inactive"}`}><i />{route.status}</span></td>
-              <td onClick={(e) => e.stopPropagation()}><button className="icon-button" title="Recalculate route" onClick={() => calculate(route.loadingId, route.destinationId, route.requiredRoadId ?? "")}><Activity size={15} /></button><button className="icon-button" title="Show route on map" onClick={() => showRoute(route)}><MapIcon size={15} /></button></td>
+              <td onClick={(e) => e.stopPropagation()}><button className="icon-button" title="Recalculate route" disabled={isPit} onClick={() => calculate(route.loadingId, route.destinationId, route.requiredRoadId ?? "")}><Activity size={15} /></button><button className="icon-button" title="Show route on map" onClick={() => { if (isPit) { setMapFeature(null); setPitRoute(route.geometry); setPage("Map Viewer"); } else showRoute(route); }}><MapIcon size={15} /></button></td>
             </tr>
           )) : <tr><td colSpan={9} className="empty-table">No calculated routes match these filters. Use the distance calculator to add one.</td></tr>}</tbody>
         </table>
@@ -710,7 +725,12 @@ function App() {
   );
 
   const renderDashboard = () => {
-    const stats = [
+    const stats = isPit ? [
+      { label: "Loading points", value: String(pit.loadingPoints.length), total: "Dataset Utama", icon: MapPinned, color: "blue", trend: "" },
+      { label: "Destinations", value: String(pit.destinations.length), total: "Dataset Utama", icon: LocateFixed, color: "green", trend: "" },
+      { label: "Road segments", value: String(pit.roads.length), total: `${pit.roads.filter((road) => road.status === "open").length} open for routing`, icon: Waypoints, color: "amber", trend: "" },
+      { label: "Calculated route pairs", value: String(pitRoutes.length), total: "This session", icon: Navigation, color: "purple", trend: "" },
+    ] : [
       { label: "Active loading points", value: String(activeLoads.length).padStart(2, "0"), total: `${loadingPoints.length} total records`, icon: MapPinned, color: "blue", trend: "+3 this month" },
       { label: "Active destinations", value: String(activeDests.length).padStart(2, "0"), total: `${destinations.length} total records`, icon: LocateFixed, color: "green", trend: "All operational" },
       { label: "Road segments", value: String(roads.length).padStart(2, "0"), total: `${activeRoads.length} open for routing`, icon: Waypoints, color: "amber", trend: `${roads.length - activeRoads.length} restricted` },
@@ -718,7 +738,7 @@ function App() {
     ];
     return <>
       <div className="stat-grid">{stats.map(({ label, value, total, icon: Icon, color, trend }) => <article className="stat-card" key={label}><div className="stat-top"><span className={`stat-icon ${color}`}><Icon size={18} /></span><span className="stat-more"><MoreHorizontal size={17} /></span></div><div className="stat-value">{value}</div><div className="stat-label">{label}</div><div className="stat-bottom"><span>{total}</span><span className={`trend ${color}`}>{trend}</span></div></article>)}</div>
-      <div className="workbench-grid"><section className="panel map-panel"><div className="map-heading"><div><p className="eyebrow">SPATIAL OPERATIONS</p><h2>Mine site overview</h2></div><div className="map-heading-right"><span className="map-status"><i /> Network online</span><button className="button-outline" onClick={() => setPage("Map Viewer")}><MapIcon size={14} /> Open map</button></div></div>{renderMap()}</section>{renderCalculator()}</div>
+      <div className="workbench-grid"><section className="panel map-panel"><div className="map-heading"><div><p className="eyebrow">SPATIAL OPERATIONS</p><h2>Mine site overview</h2></div><div className="map-heading-right"><span className="map-status"><i /> {isPit ? datasetLabel : "Network online"}</span><button className="button-outline" onClick={() => setPage("Map Viewer")}><MapIcon size={14} /> Open map</button></div></div>{renderMap()}</section>{renderCalculator()}</div>
       {renderRoutesTable(true)}
     </>;
   };
@@ -737,7 +757,7 @@ function App() {
     </section>
   );
 
-  const renderFullMap = () => <div className="map-page-layout"><section className="panel map-panel full-map-panel"><div className="map-heading"><div><p className="eyebrow">GIS WORKSPACE</p><h2>Interactive map viewer</h2></div><div className="map-heading-right"><span className="map-status"><i /> EPSG:32751</span><button className="button-outline" aria-expanded={orthophotoOpen} onClick={() => setOrthophotoOpen((value) => !value)}><Mountain size={14} /> Orthophoto</button></div></div>{orthophotoOpen && <OrthophotoControls layer={orthophoto} />}{renderMap()}</section><div className="map-side-column">{renderCalculator()}<section className="panel map-layer-card"><h3><Layers2 size={16} /> Map layers</h3><p>Toggle spatial features in the map.</p>{[["loading", "Loading points", `${isPit ? pit.loadingPoints.length : loadingPoints.length} features`], ["destinations", "Destinations", `${isPit ? pit.destinations.length : destinations.length} features`], ["roads", "Hauling roads", `${isPit ? pit.roads.length : roads.length} segments`], ["boundary", "Mining boundary", "1 polygon"]].map(([key, label, count]) => <label className="layer-row" key={key}><span><input type="checkbox" checked={layers[key as keyof typeof layers]} onChange={() => setLayers((value) => ({ ...value, [key]: !value[key as keyof typeof value] }))} />{label}</span><small>{count}</small></label>)}</section></div></div>;
+  const renderFullMap = () => <div className="map-page-layout"><section className="panel map-panel full-map-panel"><div className="map-heading"><div><p className="eyebrow">GIS WORKSPACE</p><h2>Interactive map viewer</h2></div><div className="map-heading-right"><span className="map-status"><i /> EPSG:32751</span><button className="button-outline" aria-expanded={orthophotoOpen} onClick={() => setOrthophotoOpen((value) => !value)}><Mountain size={14} /> Orthophoto</button></div></div>{orthophotoOpen && <OrthophotoControls layer={orthophoto} />}{renderMap()}</section><div className="map-side-column">{renderCalculator()}<section className="panel map-layer-card"><h3><Layers2 size={16} /> Map layers</h3><p>Toggle spatial features in the map.</p>{mapLayerItems.map(([key, label, count]) => <label className="layer-row" key={key}><span><input type="checkbox" checked={layers[key as keyof typeof layers]} onChange={() => setLayers((value) => ({ ...value, [key]: !value[key as keyof typeof value] }))} />{label}</span><small>{count}</small></label>)}</section></div></div>;
 
   const renderMatrix = () => <section className="panel matrix-panel"><div className="database-toolbar"><div><p className="eyebrow">NETWORK ANALYSIS</p><h2>Hauling distance matrix</h2><p className="section-description">Shortest available road-network distance for every active loading point and destination pair.</p></div><button className="button-primary" onClick={calculateMatrix}><FileSpreadsheet size={16} /> Calculate & export Excel</button></div><div className="matrix-legend"><span>Distance categories</span><i className="matrix-green" /> Short ≤ {shortLimit} km <i className="matrix-yellow" /> Medium ≤ {mediumLimit} km <i className="matrix-red" /> Long &gt; {mediumLimit} km</div><div className="matrix-scroll"><table className="matrix-table"><thead><tr><th>Loading point</th>{activeDests.map((point) => <th key={point.id}>{point.id}</th>)}</tr></thead><tbody>{activeLoads.map((load) => <tr key={load.id}><td>{load.id}</td>{activeDests.map((destination) => { const path = shortestPath(load.node, destination.node, roads, nodes); const km = path ? path.distance / 1000 : null; return <td key={destination.id} className={km === null ? "matrix-na" : km <= shortLimit ? "matrix-green" : km <= mediumLimit ? "matrix-yellow" : "matrix-red"}>{km === null ? "—" : km.toFixed(2)}</td>; })}</tr>)}</tbody></table></div><p className="matrix-footnote"><ShieldCheck size={14} /> Distances are derived from active segment geometries; closed / inactive roads are excluded. All rows are demonstration data.</p></section>;
 
@@ -755,25 +775,19 @@ function App() {
   const renderHaulingPage = () => <>{renderCalculator()}{renderRoutesTable()}</>;
   const renderCurrentContent = () => {
     if (isPit && (page === "Loading Point" || page === "Destination" || page === "Main Hauling Road")) {
-      const records = pit[currentFeatureType];
-      return <section className="panel"><div className="database-toolbar">
-        <div><h2>{currentPageTitle}</h2><p>{records.length} Pit Kawasan {records.length === 1 ? "record" : "records"} stored in this browser.</p></div>
-        <button className="button-outline" onClick={() => startImport(currentFeatureType)}><Upload size={15} /> Import data</button>
-      </div><ul className="pit-list">{records.map((item) => {
-        const { x, y, z } = item.vertices[0];
-        const label = item.label === `String ${item.number}` ? item.label : `${item.label} (string ${item.number})`;
-        return <li key={item.id}>
-          <strong>{label}</strong>
-          {currentFeatureType === "roads" ? ` · ${item.vertices.length} vertices` :
-            ` · E ${x.toFixed(3)} m · N ${y.toFixed(3)} m · Elevation ${z.toFixed(3)} m`}
-          {" · "}{item.file}:{item.line}
-        </li>;
-      })}</ul></section>;
+      return <PitDatabase key={currentFeatureType} kind={currentFeatureType} dataset={pit}
+        onImport={() => startImport(currentFeatureType)} onExport={(rows) => exportRows(rows, `pit-${currentFeatureType}`, true)}
+        onShow={(coords) => {
+          const layer = currentFeatureType === "loadingPoints" ? "loading" : currentFeatureType;
+          setLayers((value) => ({ ...value, [layer]: true }));
+          setPitRoute([]);
+          setMapFeature(coords);
+          setPage("Map Viewer");
+        }} />;
     }
-    if (isPit && page !== "Dashboard" && page !== "Map Viewer" && page !== "Settings") {
-      return <section className="panel"><button className="button-outline" onClick={() => setPage("Map Viewer")}>Open Pit Kawasan route calculator</button></section>;
+    if (isPit && (page === "Distance Matrix" || page === "Reports")) {
+      return <section className="panel"><button className="button-outline" onClick={() => setPage("Hauling Distance")}>View Dataset Utama hauling distances</button></section>;
     }
-    if (isPit && page === "Dashboard") return renderFullMap();
     if (page === "Dashboard") return renderDashboard();
     if (page === "Loading Point" || page === "Destination" || page === "Main Hauling Road") return renderDatabase();
     if (page === "Map Viewer") return renderFullMap();
@@ -788,16 +802,16 @@ function App() {
       <div className="brand"><div className="brand-mark"><Mountain size={20} /></div><div className="brand-copy"><strong>Mine<span>Haul</span></strong><small>OPERATIONS PLATFORM</small></div><button className="mobile-close" onClick={() => setMobileMenu(false)}><X size={18} /></button></div>
       <div className="site-switcher"><div className="site-avatar">K</div><div><strong>Kolaka Nickel Mine</strong><small>Southeast Sulawesi, ID</small></div><ChevronDown size={15} /></div>
       <div className="nav-section-label">MAIN MENU</div>
-      <nav className="side-nav">{navigation.map((item) => <div key={item.name}>{item.group && <div className="nav-section-label nav-group">{item.group}</div>}<button className={`nav-item ${page === item.name ? "active" : ""} ${item.name === "Distance Matrix" ? "sub-nav-item" : ""}`} onClick={() => { setPage(item.name); setMobileMenu(false); }}><item.icon size={17} strokeWidth={1.8} /><span>{item.name}</span>{item.name === "Dashboard" && <i className="active-marker" />}{item.name === "Hauling Distance" && <span className="nav-count">{routes.length}</span>}</button></div>)}</nav>
-      <div className="sidebar-bottom"><div className="support-card"><div className="support-icon"><CircleHelp size={17} /></div><strong>Need assistance?</strong><span>Open the GIS operations guide</span><button onClick={() => setNotice("See README.md for setup, GIS integrations, and data import notes.")}>View documentation <ArrowRight size={13} /></button></div><div className="profile-row"><div className="profile-avatar">GA</div><div><strong>GIS Analyst</strong><small>{role} · Demo session</small></div><MoreHorizontal size={17} /></div></div>
+      <nav className="side-nav">{navigation.map((item) => <div key={item.name}>{item.group && <div className="nav-section-label nav-group">{item.group}</div>}<button className={`nav-item ${page === item.name ? "active" : ""} ${item.name === "Distance Matrix" ? "sub-nav-item" : ""}`} onClick={() => { setPage(item.name); setMobileMenu(false); }}><item.icon size={17} strokeWidth={1.8} /><span>{item.name}</span>{item.name === "Dashboard" && <i className="active-marker" />}{item.name === "Hauling Distance" && <span className="nav-count">{datasetRoutes.length}</span>}</button></div>)}</nav>
+      <div className="sidebar-bottom"><div className="support-card"><div className="support-icon"><CircleHelp size={17} /></div><strong>Need assistance?</strong><span>Open the GIS operations guide</span><button onClick={() => setNotice("See README.md for setup, GIS integrations, and data import notes.")}>View documentation <ArrowRight size={13} /></button></div><div className="profile-row"><div className="profile-avatar">GA</div><div><strong>GIS Analyst</strong><small>{role} · {datasetLabel}</small></div><MoreHorizontal size={17} /></div></div>
     </aside>
     <main className="main-content">
       <header className="topbar"><button className="mobile-menu-button" onClick={() => setMobileMenu(true)}><Menu size={20} /></button><div className="breadcrumbs"><span>Operations</span><ChevronRight size={14} /><strong>{currentPageTitle}</strong></div><div className="topbar-actions"><div className="last-updated"><Clock3 size={14} /><span>Last updated</span><strong>{new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</strong></div><button className="top-icon-button" title="Notifications" onClick={() => setNotice("No new operational alerts.")}><Bell size={17} /><i /></button><div className="top-profile"><div className="profile-avatar">GA</div><span>GIS Analyst</span><ChevronDown size={14} /></div></div></header>
-      <div className="content-scroll"><div className="page-title-row"><div><div className="page-kicker"><span>OPERATIONS /</span> {currentPageTitle.toUpperCase()}</div><h1>{page === "Dashboard" ? "Mining Hauling Distance Dashboard" : currentPageTitle}</h1><p>{page === "Dashboard" ? "Monitor your mine site network and manage hauling operations." : page === "Map Viewer" ? "Explore spatial layers and calculate routes across the haul road network." : `Manage ${currentPageTitle.toLowerCase()} for the mine site.`}</p></div><div className="page-actions"><div className="date-range"><CalendarDays size={15} /> Today <ChevronDown size={13} /></div><button className="button-outline" onClick={() => exportRows(routes.map((r) => ({ LoadingPoint: r.loadingId, Destination: r.destinationId, Distance_m: r.distance, Distance_km: r.distance / 1000 })), "hauling-operations")}><Download size={14} /> Export</button></div></div>
-        <div className="demo-ribbon"><span><i /> DEMONSTRATION ENVIRONMENT</span><p>Synthetic connected mine network · changes are stored locally in this browser</p><button onClick={() => setNotice("Production deployment needs PostgreSQL/PostGIS, pgRouting, authentication, and configured map data providers.")}><CircleHelp size={14} /> About demo</button></div>
-        <label className="pit-dataset">Dataset <select value={isPit ? "pit" : "demo"} onChange={(event) => { setIsPit(event.target.value === "pit"); setPitRoute([]); }}><option value="demo">Demo</option><option value="pit">Pit Kawasan</option></select></label>
+      <div className="content-scroll"><div className="page-title-row"><div><div className="page-kicker"><span>OPERATIONS /</span> {currentPageTitle.toUpperCase()}</div><h1>{page === "Dashboard" ? "Mining Hauling Distance Dashboard" : currentPageTitle}</h1><p>{page === "Dashboard" ? "Monitor your mine site network and manage hauling operations." : page === "Map Viewer" ? "Explore spatial layers and calculate routes across the haul road network." : `Manage ${currentPageTitle.toLowerCase()} for the mine site.`}</p></div><div className="page-actions"><div className="date-range"><CalendarDays size={15} /> Today <ChevronDown size={13} /></div><button className="button-outline" onClick={() => exportRows(datasetRoutes.map((r) => ({ LoadingPoint: r.loadingId, Destination: r.destinationId, Distance_m: r.distance, Distance_km: r.distance / 1000 })), "hauling-operations")}><Download size={14} /> Export</button></div></div>
+        <div className="demo-ribbon"><span><i /> {datasetLabel}</span><p>{isPit ? "Pit Kawasan survey records are stored in this browser." : "Synthetic mine network stored in this browser."}</p><button onClick={() => setNotice("Production deployment needs PostgreSQL/PostGIS, pgRouting, authentication, and configured map data providers.")}><CircleHelp size={14} /> About dataset</button></div>
+        <label className="pit-dataset">Dataset <select value={isPit ? "pit" : "demo"} onChange={(event) => { setIsPit(event.target.value === "pit"); setPitRoute([]); setMapFeature(null); setFilterLoading(""); setFilterDestination(""); setTableSearch(""); setPageNumber(1); }}><option value="pit">Dataset Utama</option><option value="demo">Data Contoh</option></select></label>
         {renderCurrentContent()}
-        <footer className="app-footer"><span>MineHaul Operations Platform <span className="footer-dot">·</span> GIS coordinate system EPSG:32751</span><span><i className="dot green" /> All systems operational <span className="footer-dot">·</span> v1.0.0 demo</span></footer>
+        <footer className="app-footer"><span>MineHaul Operations Platform <span className="footer-dot">·</span> GIS coordinate system EPSG:32751</span><span><i className="dot green" /> All systems operational <span className="footer-dot">·</span> {datasetLabel}</span></footer>
       </div>
     </main>
     {mobileMenu && <button className="mobile-backdrop" onClick={() => setMobileMenu(false)} aria-label="Close navigation" />}
@@ -808,6 +822,8 @@ function App() {
     {strPreview && <StrImportDialog preview={strPreview} dataset={pit} cancel={() => setStrPreview(null)} confirm={(dataset) => {
       savePit(dataset);
       setPit(dataset);
+      setPitRoutes([]);
+      setMapFeature(null);
       setPitRoute([]);
       setIsPit(true);
       setStrPreview(null);

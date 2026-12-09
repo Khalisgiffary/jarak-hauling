@@ -74,7 +74,7 @@ export function parseStr(text: string, file: string, kind: PitKind) {
   return { features, issues, rejected };
 }
 
-type Edge = { to: number; length: number };
+type Edge = { to: number; length: number; roadId: string };
 function pitNetwork(roads: PitRoad[]) {
   const vertices: Vertex[] = [];
   const adjacency: Edge[][] = [];
@@ -96,8 +96,8 @@ function pitNetwork(roads: PitRoad[]) {
       if (from === to) continue;
       const a = vertices[from], b = vertices[to];
       const length = Math.hypot(a.x - b.x, a.y - b.y);
-      if (road.direction !== "reverse") adjacency[from].push({ to, length });
-      if (road.direction !== "forward") adjacency[to].push({ to: from, length });
+      if (road.direction !== "reverse") adjacency[from].push({ to, length, roadId: road.id });
+      if (road.direction !== "forward") adjacency[to].push({ to: from, length, roadId: road.id });
     }
   }
   return { vertices, adjacency };
@@ -116,7 +116,7 @@ export function calculatePitRoute(from: Vertex, to: Vertex, roads: PitRoad[]) {
   const start = closest(from), end = closest(to);
   if (start.node < 0 || end.node < 0) return null;
   const best = new Map([[start.node, 0]]);
-  const prev = new Map<number, number>();
+  const prev = new Map<number, { from: number; roadId: string }>();
   const pending = new Set([start.node]);
   while (pending.size) {
     let current = -1;
@@ -127,13 +127,19 @@ export function calculatePitRoute(from: Vertex, to: Vertex, roads: PitRoad[]) {
       const distance = best.get(current)! + edge.length;
       if (distance >= (best.get(edge.to) ?? Infinity)) continue;
       best.set(edge.to, distance);
-      prev.set(edge.to, current);
+      prev.set(edge.to, { from: current, roadId: edge.roadId });
       pending.add(edge.to);
     }
   }
   const distance = best.get(end.node);
   if (distance === undefined) return null;
   const path = [end.node];
-  while (path[path.length - 1] !== start.node) path.push(prev.get(path[path.length - 1])!);
-  return { distance, access: [start.distance, end.distance], geometry: path.reverse().map((index) => pitLatLng(vertices[index])) };
+  const roadIds = new Set<string>();
+  while (path[path.length - 1] !== start.node) {
+    const step = prev.get(path[path.length - 1])!;
+    roadIds.add(step.roadId);
+    path.push(step.from);
+  }
+  return { distance, access: [start.distance, end.distance], roadIds: [...roadIds].reverse(),
+    geometry: path.reverse().map((index) => pitLatLng(vertices[index])) };
 }
