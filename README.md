@@ -43,7 +43,7 @@ Data awal terdiri dari 28 loading point, 12 destination, 18 segmen jalan yang sa
 1. Di **Loading Point**, **Destination**, atau **Main Hauling Road**, pilih **Import data** dan buka file STR teks. Di Destination, pilih beberapa file STR untuk satu batch.
 2. Di pratinjau, konfirmasi **EPSG:32751 (UTM 51S), meter** jika itu CRS yang digunakan oleh proyek Surpac. Periksa jumlah fitur, masalah per baris, dan duplikat. Segmen titik dengan lebih dari satu vertex perlu ditinjau di Surpac.
 3. Untuk MHR, pilih kelompok nomor string dan label yang sudah diperiksa. Konfirmasi status dan arah ruas untuk batch yang dipilih. Impor kelompok dengan status atau arah berbeda dalam batch terpisah. Saat memilih arah searah, urutannya merujuk pada urutan vertex di STR.
-4. Klik **Confirm import**. Dataset **Pit Kawasan** tersimpan di browser ini. Untuk data CSV/GeoJSON demo, gunakan dataset **Demo**.
+4. Klik **Confirm import**. Hasil impor STR masuk ke **Dataset Utama** dan tersimpan di browser ini. Data Pit Kawasan yang sudah tersimpan langsung tersedia. Pilih **Data Contoh** untuk jaringan sintetis dan alur CSV/GeoJSON demo.
 5. Buka **Open Map**, aktifkan orthophoto, pilih Loading Point dan Destination, lalu klik **Calculate Pit route**. Jarak 2D mengikuti vertex ruas terbuka. Akses titik memerlukan vertex jalan dalam jarak 15 m secara horizontal dan vertikal. Koneksi antarruas memerlukan vertex XYZ yang sama; simpang perlu dibentuk di data survei sebelum impor. Kalkulator menampilkan offset akses dan melaporkan jika tidak ada rute yang terhubung.
 
 File survei dapat tetap di folder lokal. Impor tidak memerlukan API atau upload ke GitHub Pages.
