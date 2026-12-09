@@ -757,11 +757,18 @@ function App() {
     if (isPit && (page === "Loading Point" || page === "Destination" || page === "Main Hauling Road")) {
       const records = pit[currentFeatureType];
       return <section className="panel"><div className="database-toolbar">
-        <div><h2>{currentPageTitle}</h2><p>{records.length} Pit Kawasan records ? stored in this browser</p></div>
+        <div><h2>{currentPageTitle}</h2><p>{records.length} Pit Kawasan {records.length === 1 ? "record" : "records"} stored in this browser.</p></div>
         <button className="button-outline" onClick={() => startImport(currentFeatureType)}><Upload size={15} /> Import data</button>
-      </div><ul className="pit-list">{records.map((item) => <li key={item.id}>
-        {item.label} ? string {item.number} ? {item.vertices.length} vertices ? {item.file}:{item.line}
-      </li>)}</ul></section>;
+      </div><ul className="pit-list">{records.map((item) => {
+        const { x, y, z } = item.vertices[0];
+        const label = item.label === `String ${item.number}` ? item.label : `${item.label} (string ${item.number})`;
+        return <li key={item.id}>
+          <strong>{label}</strong>
+          {currentFeatureType === "roads" ? ` · ${item.vertices.length} vertices` :
+            ` · E ${x.toFixed(3)} m · N ${y.toFixed(3)} m · Elevation ${z.toFixed(3)} m`}
+          {" · "}{item.file}:{item.line}
+        </li>;
+      })}</ul></section>;
     }
     if (isPit && page !== "Dashboard" && page !== "Map Viewer" && page !== "Settings") {
       return <section className="panel"><button className="button-outline" onClick={() => setPage("Map Viewer")}>Open Pit Kawasan route calculator</button></section>;
