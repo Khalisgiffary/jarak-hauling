@@ -1,0 +1,11 @@
+synthetic-roads,09-Dec-26
+0,0,0,0
+3,9790000,310000,10,JL,Test road
+3,9790000,310050,10,JL,Test road
+0,0,0,0
+3,9790000,310050,10,JL,Test road
+3,9790000,310100,10,JL,Test road
+0,0,0,0
+3,9790200,310200,10,JL,Disconnected
+3,9790200,310250,10,JL,Disconnected
+0,0,0,0,END

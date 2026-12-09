@@ -64,3 +64,15 @@ button:disabled{opacity:.42;cursor:not-allowed}
 .orthophoto-controls p:empty { display: none; }
 .orthophoto-controls input[type="number"] { width: 75px; }
 .orthophoto-controls input[type="range"] { accent-color: #2563eb; }
+
+.pit-dataset, .pit-import label, .pit-calculator label { display: grid; gap: 5px; }
+.pit-dataset { width: max-content; margin-bottom: 12px; font-size: 12px; }
+.pit-import, .pit-calculator { display: grid; gap: 10px; }
+.pit-import { max-height: 85vh; overflow: auto; }
+.pit-import select, .pit-dataset select, .pit-calculator select {
+  max-width: 100%; padding: 6px; border: 1px solid #dfe4eb; border-radius: 5px; background: white;
+}
+.pit-groups { max-height: 180px; overflow: auto; padding: 6px; border: 1px solid #dfe4eb; }
+.pit-groups label { display: block; padding: 3px; }
+.pit-list { max-height: 220px; overflow: auto; padding-left: 20px; list-style: disc; font-size: 12px; }
+.pit-calculator p { margin: 0; font-size: 12px; }
